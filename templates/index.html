@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Web Testing Agent</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+</head>
+
+<body>
+    <div class="background-gradient"></div>
+    
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <div class="logo">
+                <div class="logo-icon">🤖</div>
+                <div>
+                    <h1>AI Web Testing Agent</h1>
+                    <p>Automated testing powered by natural language</p>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <div class="main-content">
+            <!-- Input Section -->
+            <div class="card input-card">
+                <h2>Test Instruction</h2>
+                <p class="subtitle">Describe your test in natural language</p>
+                
+                <textarea 
+                    id="instruction" 
+                    rows="6"
+                    placeholder="Example: Navigate to https://example.com and verify the page title contains 'Example Domain'. Then click the 'More information' link and check that the URL changes."
+                ></textarea>
+                
+                <div class="button-group">
+                    <button id="runBtn" class="btn btn-primary" onclick="runTest()">
+                        <span class="btn-icon">▶</span>
+                        Run Test
+                    </button>
+                    <button class="btn btn-secondary" onclick="clearInput()">
+                        <span class="btn-icon">✕</span>
+                        Clear
+                    </button>
+                </div>
+            </div>
+
+            <!-- Status Section -->
+            <div id="statusCard" class="card status-card" style="display: none;">
+                <div class="status-content">
+                    <div class="spinner"></div>
+                    <div>
+                        <h3 id="statusTitle">Processing...</h3>
+                        <p id="statusMessage">Parsing your instruction</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Results Section -->
+            <div id="resultsCard" class="card results-card" style="display: none;">
+                <h2>Test Results</h2>
+                
+                <div id="resultsSummary" class="results-summary"></div>
+                
+                <div class="tabs">
+                    <button class="tab-btn active" onclick="switchTab('overview')">Overview</button>
+                    <button class="tab-btn" onclick="switchTab('actions')">Actions</button>
+                    <button class="tab-btn" onclick="switchTab('output')">Output</button>
+                    <button class="tab-btn" onclick="switchTab('report')">Full Report</button>
+                </div>
+                
+                <div id="tab-overview" class="tab-content active">
+                    <div id="overviewContent"></div>
+                </div>
+                
+                <div id="tab-actions" class="tab-content">
+                    <div id="actionsContent"></div>
+                </div>
+                
+                <div id="tab-output" class="tab-content">
+                    <pre id="outputContent" class="output-block"></pre>
+                </div>
+                
+                <div id="tab-report" class="tab-content">
+                    <div id="reportContent"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <p>Powered by <strong>LangGraph</strong> • <strong>Playwright</strong> • <strong>OpenAI GPT-4</strong></p>
+        </footer>
+    </div>
+
+    <script>
+        let currentTestId = null;
+
+        async function runTest() {
+            const instruction = document.getElementById('instruction').value.trim();
+            
+            if (!instruction) {
+                showToast('Please enter a test instruction', 'error');
+                return;
+            }
+
+            // Hide results, show status
+            document.getElementById('resultsCard').style.display = 'none';
+            document.getElementById('statusCard').style.display = 'block';
+            document.getElementById('runBtn').disabled = true;
+
+            updateStatus('Processing...', 'Parsing your instruction with AI');
+
+            try {
+                const response = await fetch('/test', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ instruction })
+                });
+
+                const data = await response.json();
+
+                // Hide status
+                document.getElementById('statusCard').style.display = 'none';
+                document.getElementById('runBtn').disabled = false;
+
+                if (data.status === 'success' || data.test_id) {
+                    currentTestId = data.test_id;
+                    displayResults(data);
+                    showToast('Test completed!', 'success');
+                } else {
+                    showToast('Test failed: ' + (data.error || 'Unknown error'), 'error');
+                    displayError(data);
+                }
+
+            } catch (error) {
+                document.getElementById('statusCard').style.display = 'none';
+                document.getElementById('runBtn').disabled = false;
+                showToast('Error: ' + error.message, 'error');
+                console.error('Error:', error);
+            }
+        }
+
+        function updateStatus(title, message) {
+            document.getElementById('statusTitle').textContent = title;
+            document.getElementById('statusMessage').textContent = message;
+        }
+
+        function displayResults(data) {
+            const resultsCard = document.getElementById('resultsCard');
+            resultsCard.style.display = 'block';
+
+            // Summary
+            const status = data.test_status || 'unknown';
+            const statusClass = status === 'passed' ? 'success' : status === 'failed' ? 'error' : 'warning';
+            const statusIcon = status === 'passed' ? '✓' : status === 'failed' ? '✗' : '⚠';
+            
+            document.getElementById('resultsSummary').innerHTML = `
+                <div class="status-badge status-${statusClass}">
+                    <span class="status-icon">${statusIcon}</span>
+                    <span>${status.toUpperCase()}</span>
+                </div>
+                <div class="result-info">
+                    <div class="info-item">
+                        <span class="label">Test ID:</span>
+                        <span class="value">${data.test_id || 'N/A'}</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="label">Duration:</span>
+                        <span class="value">${formatDuration(data.duration)}</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="label">Parser:</span>
+                        <span class="value">${data.parsing_method || 'N/A'}</span>
+                    </div>
+                </div>
+            `;
+
+            // Overview
+            document.getElementById('overviewContent').innerHTML = `
+                <div class="overview-grid">
+                    <div class="overview-item">
+                        <h3>Test Name</h3>
+                        <p>${data.test_name || 'Unnamed Test'}</p>
+                    </div>
+                    <div class="overview-item">
+                        <h3>Status</h3>
+                        <p class="status-${statusClass}">${status}</p>
+                    </div>
+                    <div class="overview-item">
+                        <h3>Actions Executed</h3>
+                        <p>${data.parsed_actions?.length || 0}</p>
+                    </div>
+                </div>
+            `;
+
+            // Actions
+            if (data.parsed_actions && data.parsed_actions.length > 0) {
+                const actionsHtml = data.parsed_actions.map((action, i) => `
+                    <div class="action-item">
+                        <div class="action-number">${i + 1}</div>
+                        <div class="action-details">
+                            <div class="action-type">${action.action_type}</div>
+                            <div class="action-description">${action.description || 'No description'}</div>
+                            ${action.target ? `<div class="action-target">Target: ${action.target}</div>` : ''}
+                            ${action.value ? `<div class="action-value">Value: ${action.value}</div>` : ''}
+                        </div>
+                    </div>
+                `).join('');
+                
+                document.getElementById('actionsContent').innerHTML = actionsHtml;
+            } else {
+                document.getElementById('actionsContent').innerHTML = '<p>No actions parsed</p>';
+            }
+
+            // Output
+            const jsonOutput = JSON.stringify(data, null, 2);
+            document.getElementById('outputContent').textContent = jsonOutput;
+
+            // Report link
+            if (data.report_path) {
+                document.getElementById('reportContent').innerHTML = `
+                    <div class="report-link-container">
+                        <p>Full HTML report has been generated.</p>
+                        <a href="/report/${data.test_id}" target="_blank" class="btn btn-primary">
+                            <span class="btn-icon">📄</span>
+                            View Full Report
+                        </a>
+                    </div>
+                `;
+            } else {
+                document.getElementById('reportContent').innerHTML = '<p>Report not available</p>';
+            }
+        }
+
+        function displayError(data) {
+            const resultsCard = document.getElementById('resultsCard');
+            resultsCard.style.display = 'block';
+
+            document.getElementById('resultsSummary').innerHTML = `
+                <div class="status-badge status-error">
+                    <span class="status-icon">✗</span>
+                    <span>ERROR</span>
+                </div>
+            `;
+
+            document.getElementById('overviewContent').innerHTML = `
+                <div class="error-message">
+                    <h3>Error</h3>
+                    <p>${data.error || 'Unknown error occurred'}</p>
+                </div>
+            `;
+        }
+
+        function switchTab(tabName) {
+            // Hide all tabs
+            document.querySelectorAll('.tab-content').forEach(tab => {
+                tab.classList.remove('active');
+            });
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+
+            // Show selected tab
+            document.getElementById(`tab-${tabName}`).classList.add('active');
+            event.target.classList.add('active');
+        }
+
+        function clearInput() {
+            document.getElementById('instruction').value = '';
+            document.getElementById('resultsCard').style.display = 'none';
+        }
+
+        function formatDuration(seconds) {
+            if (!seconds) return 'N/A';
+            if (seconds < 1) return `${(seconds * 1000).toFixed(0)}ms`;
+            return `${seconds.toFixed(2)}s`;
+        }
+
+        function showToast(message, type = 'info') {
+            const toast = document.createElement('div');
+            toast.className = `toast toast-${type}`;
+            toast.textContent = message;
+            document.body.appendChild(toast);
+
+            setTimeout(() => toast.classList.add('show'), 100);
+            setTimeout(() => {
+                toast.classList.remove('show');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // Sample instructions
+        const samples = [
+            "Navigate to https://example.com and verify the page title contains 'Example Domain'",
+            "Go to https://www.google.com, type 'Playwright testing' in the search box, and click the search button",
+            "Open https://github.com and verify the login button is visible"
+        ];
+
+        // Add keyboard shortcut
+        document.getElementById('instruction').addEventListener('keydown', (e) => {
+            if (e.ctrlKey && e.key === 'Enter') {
+                runTest();
+            }
+        });
+    </script>
+</body>
+</html>
